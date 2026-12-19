@@ -1,0 +1,1008 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SMTP Mailer &amp; Configuration Tester</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --subtle: #64748b;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+      --primary-soft: #eff6ff;
+      --success: #15803d;
+      --success-bg: #f0fdf4;
+      --success-border: #bbf7d0;
+      --danger: #b91c1c;
+      --danger-bg: #fef2f2;
+      --danger-border: #fecaca;
+      --warn: #b45309;
+      --warn-bg: #fffbeb;
+      --warn-border: #fde68a;
+      --radius: 12px;
+      --shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .topbar {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+      color: #ffffff;
+      padding: 20px 24px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.15);
+    }
+
+    .topbar-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .topbar h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .topbar p {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: #bfdbfe;
+    }
+
+    .security-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #e0f2fe;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .container {
+      max-width: 1180px;
+      margin: 24px auto 40px;
+      padding: 0 20px;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 920px) {
+      .container {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .stack {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .card-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-alt);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .card-header h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .card-body {
+      padding: 20px;
+    }
+
+    .config-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+    }
+
+    .config-item {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+
+    .config-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--subtle);
+      margin-bottom: 2px;
+    }
+
+    .config-value {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .alert {
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 13px;
+      line-height: 1.5;
+      margin-top: 14px;
+      border: 1px solid transparent;
+    }
+
+    .alert-warn {
+      background: var(--warn-bg);
+      border-color: var(--warn-border);
+      color: #92400e;
+    }
+
+    .alert-danger {
+      background: var(--danger-bg);
+      border-color: var(--danger-border);
+      color: var(--danger);
+    }
+
+    .alert-success {
+      background: var(--success-bg);
+      border-color: var(--success-border);
+      color: #14532d;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    button {
+      font: inherit;
+      cursor: pointer;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      padding: 9px 15px;
+      font-size: 13px;
+      font-weight: 600;
+      transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+    }
+
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--primary-hover);
+    }
+
+    .btn-secondary {
+      background: #ffffff;
+      border-color: #cbd5e1;
+      color: var(--text);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: var(--surface-alt);
+    }
+
+    .btn-sm {
+      padding: 6px 11px;
+      font-size: 12px;
+    }
+
+    .form-group {
+      margin-bottom: 16px;
+    }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    @media (max-width: 600px) {
+      .form-row {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .hint {
+      display: block;
+      font-size: 12px;
+      color: var(--subtle);
+      margin-top: 4px;
+    }
+
+    input[type="text"],
+    input[type="email"],
+    input[type="number"],
+    input[type="password"],
+    select,
+    textarea {
+      width: 100%;
+      font: inherit;
+      font-size: 14px;
+      color: var(--text);
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 9px 12px;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    input:focus,
+    select:focus,
+    textarea:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
+    }
+
+    textarea {
+      min-height: 155px;
+      resize: vertical;
+    }
+
+    .segmented {
+      display: inline-flex;
+      background: var(--bg);
+      padding: 3px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      gap: 3px;
+    }
+
+    .segmented button {
+      background: transparent;
+      color: var(--muted);
+      padding: 6px 12px;
+      font-size: 12px;
+      border-radius: 6px;
+    }
+
+    .segmented button.active {
+      background: #ffffff;
+      color: var(--primary);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    }
+
+    .checkbox-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+      margin: 0;
+    }
+
+    .checkbox-inline input {
+      width: auto;
+      margin: 0;
+      accent-color: var(--primary);
+    }
+
+    details.override-box {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-alt);
+      padding: 12px 14px;
+      margin-bottom: 18px;
+    }
+
+    details.override-box summary {
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      outline: none;
+    }
+
+    .override-fields {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+
+    .step-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .step-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      font-size: 13px;
+    }
+
+    .step-name {
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .badge {
+      display: inline-block;
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .badge-idle {
+      background: #e2e8f0;
+      color: #475569;
+    }
+
+    .badge-running {
+      background: #dbeafe;
+      color: #1d4ed8;
+    }
+
+    .badge-success {
+      background: #dcfce7;
+      color: #15803d;
+    }
+
+    .badge-failed {
+      background: #fee2e2;
+      color: #b91c1c;
+    }
+
+    .badge-skipped {
+      background: #fef3c7;
+      color: #b45309;
+    }
+
+    .result-box {
+      margin-top: 16px;
+      border-radius: 8px;
+      padding: 14px 16px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      font-size: 13px;
+    }
+
+    .result-box h3 {
+      margin: 0 0 8px;
+      font-size: 14px;
+    }
+
+    .result-box ul,
+    .result-box ol {
+      margin: 8px 0 0;
+      padding-left: 20px;
+    }
+
+    .result-box li {
+      margin-bottom: 5px;
+    }
+
+    .kv-list {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 6px 14px;
+      margin: 10px 0;
+    }
+
+    .kv-key {
+      color: var(--subtle);
+      font-weight: 600;
+    }
+
+    .kv-val {
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .history-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .history-item {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: var(--surface-alt);
+      font-size: 12px;
+    }
+
+    .history-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+
+    .muted-empty {
+      color: var(--subtle);
+      font-size: 13px;
+      margin: 0;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div>
+        <h1>SMTP Browser Mailer &amp; Diagnostics</h1>
+        <p>Send emails to any recipient using your configured SMTP server with real-time step diagnostics</p>
+      </div>
+      <div class="security-pill">
+        Localhost Only &bull; TLS Verified &bull; Secrets Protected
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="stack">
+      <!-- Active .env Configuration Card -->
+      <section class="card">
+        <div class="card-header">
+          <h2>Active .env SMTP Profile</h2>
+          <div class="btn-row">
+            <button type="button" class="btn-secondary btn-sm" id="reloadEnvBtn">Reload .env</button>
+            <button type="button" class="btn-secondary btn-sm" id="testConnBtn">Test Connection &amp; Auth</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="config-grid" id="configGrid">
+            <div class="config-item">
+              <div class="config-label">SMTP Host</div>
+              <div class="config-value" id="cfgHost">Loading...</div>
+            </div>
+            <div class="config-item">
+              <div class="config-label">Port / Encryption</div>
+              <div class="config-value" id="cfgPortEnc">-</div>
+            </div>
+            <div class="config-item">
+              <div class="config-label">Username</div>
+              <div class="config-value" id="cfgUsername">-</div>
+            </div>
+            <div class="config-item">
+              <div class="config-label">Sender</div>
+              <div class="config-value" id="cfgSender">-</div>
+            </div>
+            <div class="config-item">
+              <div class="config-label">Password Status</div>
+              <div class="config-value" id="cfgPassword">-</div>
+            </div>
+            <div class="config-item">
+              <div class="config-label">Default Recipient</div>
+              <div class="config-value" id="cfgRecipient">-</div>
+            </div>
+          </div>
+          <div id="envAlertContainer"></div>
+        </div>
+      </section>
+
+      <!-- Compose & Send Form -->
+      <section class="card">
+        <div class="card-header">
+          <h2>Compose &amp; Send Email</h2>
+          <div class="segmented" role="tablist" aria-label="Email Mode">
+            <button type="button" id="modeCustomBtn" class="active">Custom Email</button>
+            <button type="button" id="modeWelcomeBtn">Welcome Test Template</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <form id="sendForm">
+            <div class="form-group">
+              <label for="toInput">To (Recipient Email)</label>
+              <input
+                type="text"
+                id="toInput"
+                name="to"
+                placeholder="someone@example.com"
+                required
+              >
+              <span class="hint">Enter any recipient email address, or multiple comma-separated addresses.</span>
+            </div>
+
+            <div id="customFields">
+              <div class="form-group">
+                <label for="subjectInput">Subject</label>
+                <input
+                  type="text"
+                  id="subjectInput"
+                  name="subject"
+                  placeholder="Enter email subject"
+                  value="Test Email via SMTP Utility"
+                  required
+                >
+              </div>
+
+              <div class="form-group">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:10px;flex-wrap:wrap;">
+                  <label for="bodyInput" style="margin:0;">Message</label>
+                  <label class="checkbox-inline">
+                    <input type="checkbox" id="isHtmlCheckbox">
+                    Send as raw HTML
+                  </label>
+                </div>
+                <textarea
+                  id="bodyInput"
+                  name="body"
+                  placeholder="Write your email message here..."
+                  required
+                >Hello,
+
+This email was sent via the SMTP Configuration Tester web interface.
+
+Best regards!</textarea>
+                <span class="hint">Plain text messages are automatically formatted with a clean responsive HTML version plus plain-text fallback.</span>
+              </div>
+            </div>
+
+            <div id="welcomePreviewBox" class="alert alert-success" style="display:none;margin-top:0;margin-bottom:16px;">
+              <strong>SMTP Welcome Test Template selected:</strong>
+              Sends the official responsive HTML + plain-text welcome email
+              (<em>"Welcome! SMTP Configuration Test Successful"</em>) to the recipient(s) above.
+            </div>
+
+            <details class="override-box" id="overrideDetails">
+              <summary>Optional: Test with temporary SMTP credentials (without changing .env)</summary>
+              <div class="override-fields">
+                <div class="form-group">
+                  <label class="checkbox-inline">
+                    <input type="checkbox" id="useOverrideCheckbox">
+                    Use custom SMTP settings below for this request
+                  </label>
+                </div>
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="ovHost">SMTP Host</label>
+                    <input type="text" id="ovHost" placeholder="smtp.gmail.com">
+                  </div>
+                  <div class="form-group">
+                    <label for="ovPort">SMTP Port</label>
+                    <input type="number" id="ovPort" min="1" max="65535" placeholder="587">
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="ovEncryption">Encryption</label>
+                    <select id="ovEncryption">
+                      <option value="tls">STARTTLS (tls - port 587)</option>
+                      <option value="ssl">Implicit SSL/TLS (ssl - port 465)</option>
+                      <option value="none">Unencrypted (none)</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="ovUsername">SMTP Username</label>
+                    <input type="text" id="ovUsername" placeholder="you@example.com">
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="ovPassword">SMTP Password / App Password</label>
+                    <input type="password" id="ovPassword" autocomplete="off" placeholder="Leave blank to reuse .env password">
+                  </div>
+                  <div class="form-group">
+                    <label for="ovFromEmail">From Email</label>
+                    <input type="email" id="ovFromEmail" placeholder="you@example.com">
+                  </div>
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                  <label for="ovFromName">From Name</label>
+                  <input type="text" id="ovFromName" placeholder="Mr. Karan Mourya">
+                </div>
+              </div>
+            </details>
+
+            <div class="btn-row">
+              <button type="submit" class="btn-primary" id="sendBtn">Send Email</button>
+              <span class="hint" style="margin:0;">Credentials are never saved to browser storage or exposed in responses.</span>
+            </div>
+          </form>
+        </div>
+      </section>
+    </div>
+
+    <div class="stack">
+      <!-- Live 6-Step Diagnostics Panel -->
+      <section class="card">
+        <div class="card-header">
+          <h2>Execution Diagnostics</h2>
+          <span class="badge badge-idle" id="overallBadge">Ready</span>
+        </div>
+        <div class="card-body">
+          <ul class="step-list" id="stepList">
+            <li class="step-item" data-step="1"><span class="step-name">[1/6] Loading configuration</span><span class="badge badge-idle">Pending</span></li>
+            <li class="step-item" data-step="2"><span class="step-name">[2/6] Validating SMTP configuration</span><span class="badge badge-idle">Pending</span></li>
+            <li class="step-item" data-step="3"><span class="step-name">[3/6] Connecting to SMTP server</span><span class="badge badge-idle">Pending</span></li>
+            <li class="step-item" data-step="4"><span class="step-name">[4/6] Establishing secure connection</span><span class="badge badge-idle">Pending</span></li>
+            <li class="step-item" data-step="5"><span class="step-name">[5/6] Authenticating SMTP credentials</span><span class="badge badge-idle">Pending</span></li>
+            <li class="step-item" data-step="6"><span class="step-name">[6/6] Sending email</span><span class="badge badge-idle">Pending</span></li>
+          </ul>
+          <div id="resultBox"></div>
+        </div>
+      </section>
+
+      <!-- Session Send Log -->
+      <section class="card">
+        <div class="card-header">
+          <h2>Session Activity</h2>
+          <button type="button" class="btn-secondary btn-sm" id="clearHistoryBtn">Clear</button>
+        </div>
+        <div class="card-body">
+          <ul class="history-list" id="historyList">
+            <li class="muted-empty">No actions executed in this browser session yet.</li>
+          </ul>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const CSRF_TOKEN = {{CSRF_TOKEN_JSON}};
+
+    let emailTemplateMode = "custom";
+    const sessionHistory = [];
+
+    const el = (id) => document.getElementById(id);
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function setBadge(node, status) {
+      const normalized = String(status || "PENDING").toUpperCase();
+      node.className = "badge";
+      if (normalized === "SUCCESS") {
+        node.classList.add("badge-success");
+      } else if (normalized === "FAILED") {
+        node.classList.add("badge-failed");
+      } else if (normalized.startsWith("SKIPPED")) {
+        node.classList.add("badge-skipped");
+      } else if (normalized === "RUNNING") {
+        node.classList.add("badge-running");
+      } else {
+        node.classList.add("badge-idle");
+      }
+      node.textContent = normalized;
+    }
+
+    function resetSteps(runningFirst = false) {
+      document.querySelectorAll("#stepList .step-item").forEach((item, idx) => {
+        const badge = item.querySelector(".badge");
+        setBadge(badge, runningFirst && idx === 0 ? "RUNNING" : "Pending");
+      });
+    }
+
+    function applyStepsFromResponse(steps) {
+      const map = new Map();
+      (steps || []).forEach((s) => map.set(String(s.step_num), s.status));
+      document.querySelectorAll("#stepList .step-item").forEach((item) => {
+        const num = item.getAttribute("data-step");
+        const badge = item.querySelector(".badge");
+        setBadge(badge, map.get(num) || "Pending");
+      });
+    }
+
+    function setBusy(busy, label) {
+      el("sendBtn").disabled = busy;
+      el("testConnBtn").disabled = busy;
+      el("reloadEnvBtn").disabled = busy;
+      if (busy) {
+        setBadge(el("overallBadge"), "RUNNING");
+        el("resultBox").innerHTML = `<div class="result-box"><strong>${escapeHtml(label)}</strong></div>`;
+      }
+    }
+
+    function gatherOverridePayload() {
+      if (!el("useOverrideCheckbox").checked) {
+        return { use_override: false };
+      }
+      return {
+        use_override: true,
+        smtp: {
+          host: el("ovHost").value,
+          port: el("ovPort").value,
+          encryption: el("ovEncryption").value,
+          username: el("ovUsername").value,
+          password: el("ovPassword").value,
+          from_email: el("ovFromEmail").value,
+          from_name: el("ovFromName").value,
+        },
+      };
+    }
+
+    async function apiPost(url, body) {
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": CSRF_TOKEN,
+        },
+        body: JSON.stringify(body),
+      });
+      return resp.json();
+    }
+
+    async function loadConfig() {
+      try {
+        const resp = await fetch("/api/config", { cache: "no-store" });
+        const data = await resp.json();
+        const alertContainer = el("envAlertContainer");
+        alertContainer.innerHTML = "";
+
+        if (!data.ok) {
+          el("cfgHost").textContent = "Error";
+          el("cfgPortEnc").textContent = "-";
+          el("cfgUsername").textContent = "-";
+          el("cfgSender").textContent = "-";
+          el("cfgPassword").textContent = "-";
+          el("cfgRecipient").textContent = "-";
+          alertContainer.innerHTML = `<div class="alert alert-danger"><strong>.env Error (${escapeHtml(data.error.error_type)}):</strong> ${escapeHtml(data.error.details)}</div>`;
+          return;
+        }
+
+        const c = data.config;
+        el("cfgHost").textContent = c.host;
+        el("cfgPortEnc").textContent = `${c.port} / ${c.encryption}`;
+        el("cfgUsername").textContent = c.username;
+        el("cfgSender").textContent = `${c.from_name} <${c.from_email}>`;
+        el("cfgPassword").textContent = c.password_configured ? "Loaded from .env (Hidden)" : "Missing";
+        el("cfgRecipient").textContent = c.test_recipient;
+
+        if (!el("toInput").value.trim() && c.test_recipient) {
+          el("toInput").value = c.test_recipient;
+        }
+        if (!el("ovHost").value) {
+          el("ovHost").value = c.host;
+          el("ovPort").value = c.port;
+          el("ovUsername").value = c.username;
+          el("ovFromEmail").value = c.from_email;
+          el("ovFromName").value = c.from_name;
+          el("ovEncryption").value = c.encryption === "SSL/TLS" ? "ssl" : (c.encryption === "NONE" ? "none" : "tls");
+        }
+
+        if (c.has_placeholder_values) {
+          alertContainer.innerHTML = `<div class="alert alert-warn"><strong>Placeholder values detected in .env:</strong> Update <code>.env</code> with real SMTP credentials (for Gmail, use a 16-character App Password without spaces) and click <strong>Reload .env</strong>, or use the temporary override below.</div>`;
+        }
+      } catch (err) {
+        el("envAlertContainer").innerHTML = `<div class="alert alert-danger">Failed to load configuration: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function renderResult(data, isSendAction) {
+      applyStepsFromResponse(data.steps);
+      const resultBox = el("resultBox");
+
+      if (data.ok) {
+        setBadge(el("overallBadge"), "SUCCESS");
+        const warningHtml = data.warning
+          ? `<div class="alert alert-warn" style="margin-top:10px;">${escapeHtml(data.warning)}</div>`
+          : "";
+        if (isSendAction) {
+          resultBox.innerHTML = `
+            <div class="result-box" style="background:var(--success-bg);border-color:var(--success-border);">
+              <h3 style="color:var(--success);">Email Submitted Successfully</h3>
+              <div class="kv-list">
+                <span class="kv-key">SMTP Endpoint:</span><span class="kv-val">${escapeHtml(data.summary.host)}:${escapeHtml(data.summary.port)} (${escapeHtml(data.summary.encryption)})</span>
+                <span class="kv-key">Authentication:</span><span class="kv-val"><strong>SUCCESS</strong></span>
+                <span class="kv-key">Email Submission:</span><span class="kv-val"><strong>SUCCESS</strong></span>
+                <span class="kv-key">From:</span><span class="kv-val">${escapeHtml(data.summary.from)}</span>
+                <span class="kv-key">To:</span><span class="kv-val">${escapeHtml(data.summary.to.join(", "))}</span>
+                <span class="kv-key">Subject:</span><span class="kv-val">${escapeHtml(data.summary.subject)}</span>
+              </div>
+              <p style="margin:8px 0 0;font-size:12px;color:#14532d;">${escapeHtml(data.summary.note)}</p>
+              ${warningHtml}
+            </div>`;
+        } else {
+          resultBox.innerHTML = `
+            <div class="result-box" style="background:var(--success-bg);border-color:var(--success-border);">
+              <h3 style="color:var(--success);">Connection &amp; Authentication Successful</h3>
+              <div class="kv-list">
+                <span class="kv-key">SMTP Endpoint:</span><span class="kv-val">${escapeHtml(data.summary.host)}:${escapeHtml(data.summary.port)} (${escapeHtml(data.summary.encryption)})</span>
+                <span class="kv-key">Authentication:</span><span class="kv-val"><strong>SUCCESS</strong></span>
+              </div>
+              <p style="margin:8px 0 0;font-size:12px;color:#14532d;">Credentials verified cleanly. No email was sent during this connection test.</p>
+              ${warningHtml}
+            </div>`;
+        }
+      } else {
+        setBadge(el("overallBadge"), "FAILED");
+        const err = data.error || { step: "Unknown", error_type: "Error", details: "Request failed", troubleshooting: [] };
+        const tipsHtml = (err.troubleshooting || [])
+          .map((t) => `<li>${escapeHtml(t)}</li>`)
+          .join("");
+        resultBox.innerHTML = `
+          <div class="result-box" style="background:var(--danger-bg);border-color:var(--danger-border);">
+            <h3 style="color:var(--danger);">${escapeHtml(err.error_type)}</h3>
+            <div class="kv-list">
+              <span class="kv-key">Failed Step:</span><span class="kv-val">${escapeHtml(err.step)}</span>
+              <span class="kv-key">Details:</span><span class="kv-val">${escapeHtml(err.details)}</span>
+            </div>
+            ${tipsHtml ? `<strong>Troubleshooting Steps:</strong><ol>${tipsHtml}</ol>` : ""}
+          </div>`;
+      }
+    }
+
+    function addHistory(action, target, ok, summaryText) {
+      const now = new Date().toLocaleTimeString();
+      sessionHistory.unshift({ time: now, action, target, ok, summaryText });
+      if (sessionHistory.length > 20) sessionHistory.pop();
+      const list = el("historyList");
+      list.innerHTML = sessionHistory
+        .map(
+          (item) => `
+          <li class="history-item">
+            <div class="history-top">
+              <span>${escapeHtml(item.action)} &rarr; ${escapeHtml(item.target)}</span>
+              <span class="badge ${item.ok ? "badge-success" : "badge-failed"}">${item.ok ? "SUCCESS" : "FAILED"}</span>
+            </div>
+            <div style="color:var(--subtle);">${escapeHtml(item.time)} &bull; ${escapeHtml(item.summaryText)}</div>
+          </li>`
+        )
+        .join("");
+    }
+
+    el("modeCustomBtn").addEventListener("click", () => {
+      emailTemplateMode = "custom";
+      el("modeCustomBtn").classList.add("active");
+      el("modeWelcomeBtn").classList.remove("active");
+      el("customFields").style.display = "block";
+      el("welcomePreviewBox").style.display = "none";
+      el("subjectInput").required = true;
+      el("bodyInput").required = true;
+    });
+
+    el("modeWelcomeBtn").addEventListener("click", () => {
+      emailTemplateMode = "welcome";
+      el("modeWelcomeBtn").classList.add("active");
+      el("modeCustomBtn").classList.remove("active");
+      el("customFields").style.display = "none";
+      el("welcomePreviewBox").style.display = "block";
+      el("subjectInput").required = false;
+      el("bodyInput").required = false;
+    });
+
+    el("reloadEnvBtn").addEventListener("click", async () => {
+      await loadConfig();
+    });
+
+    el("testConnBtn").addEventListener("click", async () => {
+      resetSteps(true);
+      setBusy(true, "Testing SMTP connection, TLS, and authentication...");
+      try {
+        const payload = gatherOverridePayload();
+        const data = await apiPost("/api/test-connection", payload);
+        renderResult(data, false);
+        addHistory(
+          "Auth Test",
+          data.summary ? `${data.summary.host}:${data.summary.port}` : "SMTP",
+          data.ok,
+          data.ok ? "Authenticated" : (data.error ? data.error.error_type : "Failed")
+        );
+      } catch (err) {
+        setBadge(el("overallBadge"), "FAILED");
+        el("resultBox").innerHTML = `<div class="result-box alert-danger">Network error communicating with local UI server: ${escapeHtml(err.message)}</div>`;
+      } finally {
+        setBusy(false, "");
+      }
+    });
+
+    el("sendForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      resetSteps(true);
+      setBusy(true, "Connecting, authenticating, and submitting email...");
+      const toVal = el("toInput").value.trim();
+      try {
+        const payload = {
+          ...gatherOverridePayload(),
+          to: toVal,
+          template: emailTemplateMode,
+          subject: el("subjectInput").value,
+          body: el("bodyInput").value,
+          is_html: el("isHtmlCheckbox").checked,
+        };
+        const data = await apiPost("/api/send", payload);
+        renderResult(data, true);
+        addHistory(
+          emailTemplateMode === "welcome" ? "Welcome Email" : "Custom Email",
+          toVal || "-",
+          data.ok,
+          data.ok ? "Accepted by SMTP server" : (data.error ? data.error.error_type : "Failed")
+        );
+      } catch (err) {
+        setBadge(el("overallBadge"), "FAILED");
+        el("resultBox").innerHTML = `<div class="result-box alert-danger">Network error communicating with local UI server: ${escapeHtml(err.message)}</div>`;
+      } finally {
+        setBusy(false, "");
+      }
+    });
+
+    el("clearHistoryBtn").addEventListener("click", () => {
+      sessionHistory.length = 0;
+      el("historyList").innerHTML = '<li class="muted-empty">No actions executed in this browser session yet.</li>';
+    });
+
+    loadConfig();
+  </script>
+</body>
+</html>
