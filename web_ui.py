@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import secrets
 import sys
 import webbrowser
@@ -25,6 +27,7 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 MAX_REQUEST_BYTES = 1_048_576  # 1 MiB
 TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "index.html"
+VALID_HOST_RE = re.compile(r"^[A-Za-z0-9.-]+$")
 
 STEP_NUMBERS: Dict[str, int] = {
     smtp_tester.STEP_LOAD_ENV: 1,
@@ -98,7 +101,7 @@ def _resolve_smtp_config(
     env_values: Dict[str, str] = {}
     env_error: Optional[smtp_tester.SMTPTesterError] = None
     try:
-        env_values = smtp_tester.load_env_file()
+        env_values = smtp_tester.load_env_file(allow_process_env=True)
     except smtp_tester.SMTPTesterError as exc:
         env_error = exc
         if not use_override:
@@ -265,10 +268,13 @@ def execute_send_email(payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         smtp_tester.close_smtp_client(client)
 
 
-def get_public_env_status() -> Tuple[int, Dict[str, Any]]:
-    """Return non-secret `.env` configuration summary (never includes password)."""
+def get_public_env_status(
+    is_public_bind: bool = False,
+    access_key_enabled: bool = False,
+) -> Tuple[int, Dict[str, Any]]:
+    """Return non-secret `.env`/environment configuration summary (never includes password)."""
     try:
-        env_values = smtp_tester.load_env_file()
+        env_values = smtp_tester.load_env_file(allow_process_env=True)
         config = smtp_tester.validate_config(env_values)
     except smtp_tester.SMTPTesterError as err:
         return HTTPStatus.OK, {
@@ -281,8 +287,16 @@ def get_public_env_status() -> Tuple[int, Dict[str, Any]]:
         or config.password in PLACEHOLDER_VALUES
         or config.from_email in PLACEHOLDER_VALUES
     )
+    public_warning = None
+    if is_public_bind and not access_key_enabled:
+        public_warning = (
+            "Security notice: This UI is bound publicly without UI_ACCESS_KEY. "
+            "Set UI_ACCESS_KEY in your environment variables so unauthorized visitors "
+            "cannot send emails using your server SMTP credentials."
+        )
     return HTTPStatus.OK, {
         "ok": True,
+        "public_warning": public_warning,
         "config": {
             "host": config.host,
             "port": config.port,
@@ -298,8 +312,23 @@ def get_public_env_status() -> Tuple[int, Dict[str, Any]]:
     }
 
 
-def make_handler(csrf_token: str) -> type[BaseHTTPRequestHandler]:
-    """Create a request handler bound to a per-server CSRF token."""
+def make_handler(
+    csrf_token: str,
+    bind_host: str = DEFAULT_HOST,
+    access_key: str = "",
+) -> type[BaseHTTPRequestHandler]:
+    """Create a request handler bound to a per-server CSRF token and optional access key."""
+    is_public_bind = bind_host not in {"127.0.0.1", "localhost", "::1"}
+    allowed_hosts = {"127.0.0.1", "localhost"}
+    render_host = (os.environ.get("RENDER_EXTERNAL_HOSTNAME") or "").strip().lower()
+    if render_host:
+        allowed_hosts.add(render_host)
+    extra_hosts = (os.environ.get("ALLOWED_HOSTS") or "").strip().lower()
+    if extra_hosts:
+        for h in extra_hosts.split(","):
+            if h.strip():
+                allowed_hosts.add(h.strip())
+    has_explicit_public_allowlist = bool(render_host or extra_hosts)
 
     class SMTPWebHandler(BaseHTTPRequestHandler):
         server_version = "SMTPMailerUI/1.0"
@@ -313,7 +342,18 @@ def make_handler(csrf_token: str) -> type[BaseHTTPRequestHandler]:
             if not host_header:
                 return False
             parsed = urlparse(f"//{host_header}")
-            return parsed.hostname in {"127.0.0.1", "localhost"}
+            hostname = parsed.hostname or ""
+            if not is_public_bind:
+                return hostname in {"127.0.0.1", "localhost"}
+            if has_explicit_public_allowlist:
+                return hostname in allowed_hosts
+            return bool(VALID_HOST_RE.match(hostname))
+
+        def _check_access_key(self) -> bool:
+            if not access_key:
+                return True
+            provided = self.headers.get("X-Access-Key") or ""
+            return secrets.compare_digest(provided, access_key)
 
         def _send_common_headers(self, content_type: str, length: int) -> None:
             self.send_header("Content-Type", content_type)
@@ -361,6 +401,11 @@ def make_handler(csrf_token: str) -> type[BaseHTTPRequestHandler]:
             return parsed, None
 
         def do_GET(self) -> None:  # noqa: N802
+            path = urlparse(self.path).path
+            if path == "/healthz":
+                self._send_json(HTTPStatus.OK, {"ok": True})
+                return
+
             if not self._is_allowed_host():
                 self._send_json(
                     HTTPStatus.FORBIDDEN,
@@ -368,15 +413,37 @@ def make_handler(csrf_token: str) -> type[BaseHTTPRequestHandler]:
                 )
                 return
 
-            path = urlparse(self.path).path
             if path == "/":
                 html_source = TEMPLATE_PATH.read_text(encoding="utf-8")
-                rendered = html_source.replace("{{CSRF_TOKEN_JSON}}", json.dumps(csrf_token))
+                rendered = (
+                    html_source
+                    .replace("{{CSRF_TOKEN_JSON}}", json.dumps(csrf_token))
+                    .replace("{{ACCESS_KEY_REQUIRED_JSON}}", json.dumps(bool(access_key)))
+                    .replace("{{IS_HOSTED_JSON}}", json.dumps(is_public_bind))
+                )
                 self._send_html(rendered)
                 return
 
             if path == "/api/config":
-                status, data = get_public_env_status()
+                if not self._check_access_key():
+                    self._send_json(
+                        HTTPStatus.UNAUTHORIZED,
+                        {
+                            "ok": False,
+                            "access_key_required": True,
+                            "error": {
+                                "step": "Access Control",
+                                "error_type": "UI Access Key Required",
+                                "details": "Enter UI_ACCESS_KEY to unlock the SMTP Browser UI.",
+                                "troubleshooting": [],
+                            },
+                        },
+                    )
+                    return
+                status, data = get_public_env_status(
+                    is_public_bind=is_public_bind,
+                    access_key_enabled=bool(access_key),
+                )
                 self._send_json(status, data)
                 return
 
@@ -390,6 +457,22 @@ def make_handler(csrf_token: str) -> type[BaseHTTPRequestHandler]:
                 self._send_json(
                     HTTPStatus.FORBIDDEN,
                     {"ok": False, "error": {"error_type": "Forbidden Host", "details": "Invalid Host header."}},
+                )
+                return
+
+            if not self._check_access_key():
+                self._send_json(
+                    HTTPStatus.UNAUTHORIZED,
+                    {
+                        "ok": False,
+                        "access_key_required": True,
+                        "error": {
+                            "step": "Access Control",
+                            "error_type": "Invalid UI Access Key",
+                            "details": "Provide a valid UI_ACCESS_KEY to perform this action.",
+                            "troubleshooting": ["Check the UI_ACCESS_KEY configured in your server environment."],
+                        },
+                    },
                 )
                 return
 
@@ -444,35 +527,60 @@ def make_handler(csrf_token: str) -> type[BaseHTTPRequestHandler]:
     return SMTPWebHandler
 
 
-def create_server(port: int = DEFAULT_PORT) -> Tuple[ThreadingHTTPServer, int, str]:
-    """Bind the localhost HTTP server on `port` (or next free port if port==0)."""
+def create_server(
+    port: Optional[int] = None,
+    host: Optional[str] = None,
+    access_key: Optional[str] = None,
+) -> Tuple[ThreadingHTTPServer, int, str]:
+    """Bind the HTTP server on `host:port` (defaults to 127.0.0.1:8000 locally or 0.0.0.0:$PORT in cloud)."""
     if not TEMPLATE_PATH.is_file():
         raise FileNotFoundError(f"UI template not found at '{TEMPLATE_PATH}'.")
 
+    is_cloud_env = bool(os.environ.get("PORT") or os.environ.get("RENDER"))
+    resolved_host = host or os.environ.get("HOST") or ("0.0.0.0" if is_cloud_env else DEFAULT_HOST)
+    resolved_port = port if port is not None else int(os.environ.get("PORT", DEFAULT_PORT))
+    resolved_access_key = (
+        access_key if access_key is not None else os.environ.get("UI_ACCESS_KEY", "")
+    )
+
     csrf_token = secrets.token_urlsafe(32)
-    handler_cls = make_handler(csrf_token)
+    handler_cls = make_handler(
+        csrf_token=csrf_token,
+        bind_host=resolved_host,
+        access_key=resolved_access_key,
+    )
 
     try:
-        server = ThreadingHTTPServer((DEFAULT_HOST, port), handler_cls)
+        server = ThreadingHTTPServer((resolved_host, resolved_port), handler_cls)
     except OSError:
-        if port != DEFAULT_PORT:
+        if resolved_port != DEFAULT_PORT or is_cloud_env:
             raise
-        server = ThreadingHTTPServer((DEFAULT_HOST, 0), handler_cls)
+        server = ThreadingHTTPServer((resolved_host, 0), handler_cls)
 
     actual_port = server.server_address[1]
     return server, actual_port, csrf_token
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    """Launch the local SMTP Browser UI server."""
+    """Launch the SMTP Browser UI server."""
+    is_cloud_env = bool(os.environ.get("PORT") or os.environ.get("RENDER"))
+    default_host = "0.0.0.0" if is_cloud_env else DEFAULT_HOST
+    default_port = int(os.environ.get("PORT", DEFAULT_PORT))
+
     parser = argparse.ArgumentParser(
-        description="Launch the local browser UI for sending emails via your SMTP server."
+        description="Launch the browser UI for sending emails via your SMTP server."
+    )
+    parser.add_argument(
+        "--host",
+        type=str,
+        default=default_host,
+        help=f"Interface to bind (default: {default_host})",
     )
     parser.add_argument(
         "--port",
         type=int,
-        default=DEFAULT_PORT,
-        help=f"Local TCP port to bind on 127.0.0.1 (default: {DEFAULT_PORT})",
+        default=default_port,
+        help=f"TCP port to bind (default: {default_port})",
     )
     parser.add_argument(
         "--no-browser",
@@ -481,18 +589,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    server, actual_port, _ = create_server(port=args.port)
-    url = f"http://{DEFAULT_HOST}:{actual_port}/"
+    server, actual_port, _ = create_server(port=args.port, host=args.host)
+    display_host = "127.0.0.1" if args.host == "0.0.0.0" else args.host
+    url = f"http://{display_host}:{actual_port}/"
 
     print("=" * 48)
     print("       SMTP BROWSER UI SERVER RUNNING")
     print("=" * 48)
-    print(f"Open in browser : {url}")
-    print("Bound address   : 127.0.0.1 (localhost only)")
+    print(f"Listening on    : {args.host}:{actual_port}")
+    if not is_cloud_env:
+        print(f"Open in browser : {url}")
     print("Press Ctrl+C to stop the server.")
     print("=" * 48)
 
-    if not args.no_browser:
+    if not args.no_browser and not is_cloud_env and args.host in {"127.0.0.1", "localhost"}:
         webbrowser.open(url)
 
     try:

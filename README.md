@@ -28,6 +28,7 @@ SMTP-check/
 ├── requirements.txt
 ├── smtp_tester.py
 ├── web_ui.py
+├── render.yaml
 ├── templates/
 │   └── index.html
 └── README.md
@@ -221,7 +222,18 @@ Launch the local web interface to test SMTP connectivity and send custom or welc
 python web_ui.py
 ```
 
-This binds strictly to `127.0.0.1:8000` (or passes `--port 8080` / `--no-browser`) and opens the browser UI automatically. The server includes CSRF token validation, `Host` header checking, and never sends `SMTP_PASSWORD` back to the browser.
+Locally, this binds strictly to `127.0.0.1:8000` (or passes `--port 8080` / `--no-browser`) and opens the browser UI automatically. In hosted environments where `PORT` or `RENDER` is set, it binds automatically to `0.0.0.0:$PORT` and exposes `/healthz`.
+
+### Option C: Deploying to Render
+
+1. Create a **Web Service** (not a Static Site—Static Sites look for a publish directory and cannot run Python servers), or deploy directly from [render.yaml](render.yaml).
+2. Leave **Root Directory** blank and configure:
+   - **Runtime:** `Python 3`
+   - **Build Command:** `pip install -r requirements.txt`
+   - **Start Command:** `python web_ui.py --no-browser`
+   - **Health Check Path:** `/healthz`
+3. Add your `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_ENCRYPTION`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, and `TEST_RECIPIENT` in Render's **Environment** tab (or upload a Render Secret File at `/etc/secrets/.env`), and set **`UI_ACCESS_KEY`** so unauthorized visitors cannot use your hosted mailer.
+4. **Important Render Free Tier Limitation:** Render **Free** Web Services block outbound connections on SMTP ports `25`, `465`, and `587` (causing `Connection timeout`). Outbound SMTP on ports `465` and `587` requires a **paid** Render Web Service (or hosting on a VPS/machine without outbound SMTP blocks).
 
 ### Example Successful Output
 

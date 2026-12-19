@@ -13,6 +13,7 @@ import errno
 import html
 import ipaddress
 import math
+import os
 import re
 import smtplib
 import socket
@@ -260,21 +261,44 @@ def redact_secrets(text: str, config: Optional[SMTPConfig]) -> str:
 
 
 def resolve_env_path() -> Path:
-    """Locate `.env` in the working directory or alongside this script."""
-    cwd_env = Path.cwd() / ".env"
-    if cwd_env.is_file():
-        return cwd_env
-    script_env = Path(__file__).resolve().parent / ".env"
-    if script_env.is_file():
-        return script_env
-    return cwd_env
+    """Locate `.env` in cwd, script dir, or Render Secret Files (`/etc/secrets/.env`)."""
+    candidates = (
+        Path.cwd() / ".env",
+        Path(__file__).resolve().parent / ".env",
+        Path("/etc/secrets/.env"),
+    )
+    for path in candidates:
+        if path.is_file():
+            return path
+    return candidates[0]
 
 
-def load_env_file() -> Dict[str, str]:
-    """Load and verify all required variables exclusively from `.env`."""
+def load_env_file(allow_process_env: bool = False) -> Dict[str, str]:
+    """Load and verify all required SMTP variables from `.env` (or process env in cloud mode)."""
     env_path = resolve_env_path()
 
-    if not env_path.is_file():
+    if env_path.is_file():
+        try:
+            load_dotenv(dotenv_path=env_path, override=True)
+            raw_values: Dict[str, Optional[str]] = dict(dotenv_values(env_path))
+        except OSError as exc:
+            raise SMTPTesterError(
+                step=STEP_LOAD_ENV,
+                error_type="Unreadable .env file",
+                details=f"Could not read '{env_path}': {exc}",
+                troubleshooting=[
+                    "Verify file permissions on '.env'.",
+                    "Ensure '.env' is UTF-8 encoded plain text with KEY=VALUE lines.",
+                ],
+            ) from exc
+        source_label = "'.env'"
+    elif allow_process_env:
+        raw_values = {
+            key: os.environ.get(key)
+            for key in (*REQUIRED_ENV_VARS, "SMTP_TIMEOUT")
+        }
+        source_label = "server environment variables"
+    else:
         raise SMTPTesterError(
             step=STEP_LOAD_ENV,
             error_type="Missing .env file",
@@ -285,20 +309,6 @@ def load_env_file() -> Dict[str, str]:
                 "Run 'python smtp_tester.py' from the project directory.",
             ],
         )
-
-    try:
-        load_dotenv(dotenv_path=env_path, override=True)
-        raw_values = dotenv_values(env_path)
-    except OSError as exc:
-        raise SMTPTesterError(
-            step=STEP_LOAD_ENV,
-            error_type="Unreadable .env file",
-            details=f"Could not read '{env_path}': {exc}",
-            troubleshooting=[
-                "Verify file permissions on '.env'.",
-                "Ensure '.env' is UTF-8 encoded plain text with KEY=VALUE lines.",
-            ],
-        ) from exc
 
     missing: List[str] = []
     loaded: Dict[str, str] = {}
@@ -318,11 +328,11 @@ def load_env_file() -> Dict[str, str]:
         raise SMTPTesterError(
             step=STEP_LOAD_ENV,
             error_type="Missing required environment variables",
-            details=f"Required variables missing or empty in '.env': {', '.join(missing)}.",
+            details=f"Required variables missing or empty in {source_label}: {', '.join(missing)}.",
             troubleshooting=[
-                f"Define non-empty values for {', '.join(missing)} inside '.env'.",
-                "Compare your '.env' structure against '.env.example'.",
-                "Ensure there are no syntax errors or missing '=' signs in '.env'.",
+                f"Define non-empty values for {', '.join(missing)} in {source_label}.",
+                "Compare your configuration against '.env.example'.",
+                "Or, in the Browser UI, use 'Optional: Test with temporary SMTP credentials'.",
             ],
         )
 

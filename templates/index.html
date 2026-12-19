@@ -506,7 +506,7 @@
         <h1>SMTP Browser Mailer &amp; Diagnostics</h1>
         <p>Send emails to any recipient using your configured SMTP server with real-time step diagnostics</p>
       </div>
-      <div class="security-pill">
+      <div class="security-pill" id="securityPill">
         Localhost Only &bull; TLS Verified &bull; Secrets Protected
       </div>
     </div>
@@ -514,6 +514,24 @@
 
   <main class="container">
     <div class="stack">
+      <!-- Optional UI Access Key Card (when UI_ACCESS_KEY is configured) -->
+      <section class="card" id="accessKeyCard" style="display:none;">
+        <div class="card-header">
+          <h2>UI Access Protection Enabled</h2>
+        </div>
+        <div class="card-body">
+          <div class="form-group" style="margin-bottom:10px;">
+            <label for="accessKeyInput">Enter Server UI Access Key (<code>UI_ACCESS_KEY</code>)</label>
+            <div class="btn-row">
+              <input type="password" id="accessKeyInput" placeholder="Enter UI_ACCESS_KEY" style="flex:1;min-width:200px;">
+              <button type="button" class="btn-primary" id="unlockKeyBtn">Unlock</button>
+            </div>
+            <span class="hint">Stored only in this browser tab session.</span>
+          </div>
+          <div id="accessKeyError"></div>
+        </div>
+      </section>
+
       <!-- Active .env Configuration Card -->
       <section class="card">
         <div class="card-header">
@@ -714,11 +732,30 @@ Best regards!</textarea>
 
   <script>
     const CSRF_TOKEN = {{CSRF_TOKEN_JSON}};
+    const ACCESS_KEY_REQUIRED = {{ACCESS_KEY_REQUIRED_JSON}};
+    const IS_HOSTED = {{IS_HOSTED_JSON}};
 
+    let accessKeyValue = sessionStorage.getItem("smtp_ui_access_key") || "";
     let emailTemplateMode = "custom";
     const sessionHistory = [];
 
     const el = (id) => document.getElementById(id);
+
+    if (IS_HOSTED) {
+      el("securityPill").innerHTML = "Hosted Web Service &bull; TLS Verified &bull; Secrets Protected";
+    }
+    if (ACCESS_KEY_REQUIRED) {
+      el("accessKeyCard").style.display = "block";
+      el("accessKeyInput").value = accessKeyValue;
+    }
+
+    function apiHeaders(extra = {}) {
+      const headers = { ...extra };
+      if (accessKeyValue) {
+        headers["X-Access-Key"] = accessKeyValue;
+      }
+      return headers;
+    }
 
     function escapeHtml(str) {
       return String(str)
@@ -794,10 +831,10 @@ Best regards!</textarea>
     async function apiPost(url, body) {
       const resp = await fetch(url, {
         method: "POST",
-        headers: {
+        headers: apiHeaders({
           "Content-Type": "application/json",
           "X-CSRF-Token": CSRF_TOKEN,
-        },
+        }),
         body: JSON.stringify(body),
       });
       return resp.json();
@@ -805,19 +842,42 @@ Best regards!</textarea>
 
     async function loadConfig() {
       try {
-        const resp = await fetch("/api/config", { cache: "no-store" });
+        const resp = await fetch("/api/config", {
+          cache: "no-store",
+          headers: apiHeaders(),
+        });
         const data = await resp.json();
         const alertContainer = el("envAlertContainer");
         alertContainer.innerHTML = "";
+        el("accessKeyError").innerHTML = "";
 
-        if (!data.ok) {
-          el("cfgHost").textContent = "Error";
+        if (resp.status === 401 || data.access_key_required) {
+          el("accessKeyCard").style.display = "block";
+          el("cfgHost").textContent = "Locked";
           el("cfgPortEnc").textContent = "-";
           el("cfgUsername").textContent = "-";
           el("cfgSender").textContent = "-";
           el("cfgPassword").textContent = "-";
           el("cfgRecipient").textContent = "-";
-          alertContainer.innerHTML = `<div class="alert alert-danger"><strong>.env Error (${escapeHtml(data.error.error_type)}):</strong> ${escapeHtml(data.error.details)}</div>`;
+          if (accessKeyValue) {
+            el("accessKeyError").innerHTML = `<div class="alert alert-danger" style="margin-top:0;">${escapeHtml(data.error ? data.error.details : "Invalid access key.")}</div>`;
+          }
+          return;
+        }
+
+        if (ACCESS_KEY_REQUIRED && accessKeyValue) {
+          el("accessKeyCard").style.display = "none";
+        }
+
+        if (!data.ok) {
+          el("cfgHost").textContent = "Not Configured";
+          el("cfgPortEnc").textContent = "-";
+          el("cfgUsername").textContent = "-";
+          el("cfgSender").textContent = "-";
+          el("cfgPassword").textContent = "-";
+          el("cfgRecipient").textContent = "-";
+          el("overrideDetails").open = true;
+          alertContainer.innerHTML = `<div class="alert alert-warn"><strong>Configuration Notice (${escapeHtml(data.error.error_type)}):</strong> ${escapeHtml(data.error.details)} Use the temporary SMTP settings below or configure server environment variables.</div>`;
           return;
         }
 
@@ -826,7 +886,7 @@ Best regards!</textarea>
         el("cfgPortEnc").textContent = `${c.port} / ${c.encryption}`;
         el("cfgUsername").textContent = c.username;
         el("cfgSender").textContent = `${c.from_name} <${c.from_email}>`;
-        el("cfgPassword").textContent = c.password_configured ? "Loaded from .env (Hidden)" : "Missing";
+        el("cfgPassword").textContent = c.password_configured ? "Configured (Hidden)" : "Missing";
         el("cfgRecipient").textContent = c.test_recipient;
 
         if (!el("toInput").value.trim() && c.test_recipient) {
@@ -841,9 +901,14 @@ Best regards!</textarea>
           el("ovEncryption").value = c.encryption === "SSL/TLS" ? "ssl" : (c.encryption === "NONE" ? "none" : "tls");
         }
 
-        if (c.has_placeholder_values) {
-          alertContainer.innerHTML = `<div class="alert alert-warn"><strong>Placeholder values detected in .env:</strong> Update <code>.env</code> with real SMTP credentials (for Gmail, use a 16-character App Password without spaces) and click <strong>Reload .env</strong>, or use the temporary override below.</div>`;
+        const alerts = [];
+        if (data.public_warning) {
+          alerts.push(`<div class="alert alert-warn">${escapeHtml(data.public_warning)}</div>`);
         }
+        if (c.has_placeholder_values) {
+          alerts.push(`<div class="alert alert-warn"><strong>Placeholder values detected:</strong> Update your <code>.env</code> / environment variables with real SMTP credentials (for Gmail, use a 16-character App Password without spaces) and click <strong>Reload .env</strong>, or use the temporary override below.</div>`);
+        }
+        alertContainer.innerHTML = alerts.join("");
       } catch (err) {
         el("envAlertContainer").innerHTML = `<div class="alert alert-danger">Failed to load configuration: ${escapeHtml(err.message)}</div>`;
       }
@@ -940,6 +1005,12 @@ Best regards!</textarea>
       el("welcomePreviewBox").style.display = "block";
       el("subjectInput").required = false;
       el("bodyInput").required = false;
+    });
+
+    el("unlockKeyBtn").addEventListener("click", async () => {
+      accessKeyValue = el("accessKeyInput").value;
+      sessionStorage.setItem("smtp_ui_access_key", accessKeyValue);
+      await loadConfig();
     });
 
     el("reloadEnvBtn").addEventListener("click", async () => {
